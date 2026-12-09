@@ -1,0 +1,15 @@
+-- Notifikasi pengembalian dokumen asli.
+ALTER TABLE `notifications`
+  MODIFY `type` ENUM(
+    'DOCUMENT_EXPIRING',
+    'CONTRACT_OVERDUE',
+    'BORROW_SUBMITTED',
+    'BORROW_APPROVED',
+    'BORROW_DUE_REMINDER',
+    'OCR_SUCCESS',
+    'OCR_FAILED',
+    'DOCUMENT_PENDING_VERIFICATION',
+    'DOCUMENT_CHANGED',
+    'USER_REGISTRATION',
+    'BORROW_RETURNED'
+  ) NOT NULL;

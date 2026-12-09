@@ -1,0 +1,60 @@
+{
+  "name": "sier-vault",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SIER-Vault - Sistem Manajemen Arsip & Pengaman Aset Legal Cerdas",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "db:push": "prisma db push",
+    "db:seed": "prisma db seed",
+    "db:studio": "prisma studio",
+    "db:reset": "prisma migrate reset --force",
+    "audit:verify": "tsx scripts/verify-audit-chain.ts",
+    "monitoring:run": "tsx scripts/run-monitoring.ts",
+    "notifications:run": "tsx scripts/run-reminders.ts",
+    "docs:guidebook": "tsx scripts/generate-guidebook.ts",
+    "backup:decrypt": "tsx scripts/decrypt-backup.ts",
+    "postinstall": "node scripts/copy-pdf-worker.mjs"
+  },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.16.2",
+    "@types/qrcode": "^1.5.6",
+    "bcryptjs": "^3.0.2",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "date-fns": "^4.1.0",
+    "jose": "^5.10.0",
+    "lucide-react": "^0.544.0",
+    "next": "^15.5.4",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
+    "qrcode": "^1.5.4",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1",
+    "recharts": "^3.2.1",
+    "sonner": "^2.0.7",
+    "tailwind-merge": "^3.3.1",
+    "tesseract.js": "^7.0.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.13",
+    "@types/node": "^22.18.6",
+    "@types/react": "^19.1.13",
+    "@types/react-dom": "^19.1.9",
+    "postcss": "^8.5.6",
+    "prisma": "^6.16.2",
+    "tailwindcss": "^4.1.13",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.2"
+  }
+}

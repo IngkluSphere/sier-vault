@@ -1,0 +1,666 @@
+// ============================================================================
+// SIER-Vault — Prisma Schema
+// Provider : MySQL 8 / MariaDB 10.4+ (XAMPP / Laragon)
+// Catatan  : File dokumen TIDAK disimpan di database. Yang disimpan hanya
+//            metadata + path file + checksum. File fisik ada di /storage.
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ------------------------------- ENUM --------------------------------------
+
+enum Confidentiality {
+  PUBLIK
+  INTERNAL
+  TERBATAS
+  RAHASIA
+}
+
+enum DocumentStatus {
+  DRAFT
+  PENDING_VERIFICATION
+  APPROVED
+  ARCHIVED
+  REJECTED
+  EXPIRED
+}
+
+enum Availability {
+  STORED
+  BORROWED
+  UNDER_REVIEW
+  MOVED
+  MISSING
+  DAMAGED
+}
+
+enum PhysicalCondition {
+  BAIK
+  RUSAK_RINGAN
+  RUSAK_BERAT
+}
+
+enum BorrowStatus {
+  SUBMITTED
+  APPROVED
+  REJECTED
+  HANDED_OVER
+  RETURNED
+  OVERDUE
+  CANCELLED
+}
+
+enum ApprovalStatus {
+  DRAFT
+  PENDING_VERIFICATION
+  APPROVED
+  REJECTED
+  ARCHIVED
+}
+
+enum MetadataSource {
+  OCR
+  MANUAL
+}
+
+enum IntegrityStatus {
+  UNVERIFIED
+  VALID
+  INVALID
+}
+
+enum ExpiryBucket {
+  NONE
+  H90
+  H30
+  OVERDUE
+  RENEWED
+  IN_PROGRESS
+}
+
+enum FollowUpStatus {
+  BELUM_DITINDAKLANJUTI
+  DALAM_PROSES
+  MENUNGGU_PERSETUJUAN
+  BERHASIL_DIPERPANJANG
+  TIDAK_DIPERPANJANG
+}
+
+enum MovementReason {
+  RELOCATION
+  BORROW
+  RETURN
+  INSPECTION
+  OTHER
+}
+
+enum NotificationType {
+  DOCUMENT_EXPIRING
+  CONTRACT_OVERDUE
+  BORROW_SUBMITTED
+  BORROW_APPROVED
+  BORROW_DUE_REMINDER
+  OCR_SUCCESS
+  OCR_FAILED
+  DOCUMENT_PENDING_VERIFICATION
+  DOCUMENT_CHANGED
+  USER_REGISTRATION
+  BORROW_RETURNED
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+}
+
+// ------------------------------ MASTER -------------------------------------
+
+model Role {
+  id    String @id @default(cuid())
+  code  String @unique
+  name  String
+  users User[]
+
+  @@map("roles")
+}
+
+model Company {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  name      String
+  address   String?  @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  divisions Division[]
+  buildings ArchiveBuilding[]
+  documents Document[]
+
+  @@map("companies")
+}
+
+model Division {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  name      String
+  companyId String   @map("company_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  company        Company         @relation(fields: [companyId], references: [id])
+  users          User[]
+  documents      Document[]
+  borrowRequests BorrowRequest[]
+
+  @@index([companyId])
+  @@map("divisions")
+}
+
+model User {
+  id              String    @id @default(cuid())
+  name            String
+  email           String    @unique
+  nik             String?   @unique @db.VarChar(20)
+  phone           String?   @db.VarChar(25)
+  passwordHash    String    @map("password_hash")
+  pendingApproval Boolean   @default(false) @map("pending_approval")
+  roleId          String    @map("role_id")
+  divisionId      String?   @map("division_id")
+  isActive        Boolean   @default(true) @map("is_active")
+  lastLoginAt     DateTime? @map("last_login_at")
+  deletedAt       DateTime? @map("deleted_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  role     Role      @relation(fields: [roleId], references: [id])
+  division Division? @relation(fields: [divisionId], references: [id])
+
+  uploadedDocuments      Document[]           @relation("DocumentUploader")
+  picDocuments           Document[]           @relation("DocumentPic")
+  deletedDocuments       Document[]           @relation("DocumentDeleter")
+  documentVersions       DocumentVersion[]    @relation("VersionUploader")
+  verifiedHashes         DocumentHash[]       @relation("HashVerifier")
+  custodianArchives      PhysicalArchive[]    @relation("ArchiveCustodian")
+  documentMovements      DocumentMovement[]   @relation("MovementActor")
+  borrowRequests         BorrowRequest[]      @relation("BorrowRequester")
+  reviewedBorrowRequests BorrowRequest[]      @relation("BorrowReviewer")
+  handedOverRecords      BorrowRecord[]       @relation("BorrowHandover")
+  receivedRecords        BorrowRecord[]       @relation("BorrowReceiver")
+  submittedApprovals     ApprovalWorkflow[]   @relation("ApprovalSubmitter")
+  decidedApprovals       ApprovalWorkflow[]   @relation("ApprovalDecider")
+  approvalHistories      ApprovalHistory[]    @relation("ApprovalActor")
+  monitoredContracts     ContractMonitoring[]  @relation("ContractPic")
+  notifications          Notification[]
+  auditLogs              AuditLog[]
+  backupRecords          BackupRecord[]
+
+  @@index([roleId])
+  @@index([divisionId])
+  @@map("users")
+}
+
+model DocumentCategory {
+  id            String  @id @default(cuid())
+  code          String  @unique
+  name          String
+  requiresExpiry Boolean @default(false) @map("requires_expiry")
+  requiresValue Boolean @default(false) @map("requires_value")
+  sortOrder     Int     @default(0) @map("sort_order")
+
+  documents Document[]
+
+  @@map("document_categories")
+}
+
+// --------------------------- DIGITAL ARCHIVE -------------------------------
+
+model Document {
+  id              String            @id @default(cuid())
+  docNumber       String            @unique @map("doc_number")
+  title           String
+  categoryId      String            @map("category_id")
+  divisionId      String            @map("division_id")
+  companyId       String            @map("company_id")
+  confidentiality Confidentiality
+  status          DocumentStatus    @default(DRAFT)
+  docDate         DateTime?         @map("doc_date")
+  validFrom       DateTime?         @map("valid_from")
+  validUntil      DateTime?         @map("valid_until")
+  contractValue   Decimal?          @db.Decimal(18, 2) @map("contract_value")
+  picUserId       String?           @map("pic_user_id")
+  uploaderId      String            @map("uploader_id")
+  physicalNote    String?           @map("physical_note") @db.Text
+  notes           String?           @db.Text
+  deletedAt       DateTime?         @map("deleted_at")
+  deletedById     String?           @map("deleted_by_id")
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @updatedAt @map("updated_at")
+
+  category   DocumentCategory @relation(fields: [categoryId], references: [id])
+  division   Division         @relation(fields: [divisionId], references: [id])
+  company    Company          @relation(fields: [companyId], references: [id])
+  picUser    User?            @relation("DocumentPic", fields: [picUserId], references: [id])
+  uploader   User             @relation("DocumentUploader", fields: [uploaderId], references: [id])
+  deletedBy  User?            @relation("DocumentDeleter", fields: [deletedById], references: [id])
+
+  versions    DocumentVersion[]
+  metadata    DocumentMetadata[]
+  physical    PhysicalArchive?
+  approvals   ApprovalWorkflow[]
+  monitoring  ContractMonitoring?
+  hashes      DocumentHash[]
+  movements   DocumentMovement[]
+  borrows     BorrowRequest[]
+
+  @@index([validUntil])
+  @@index([categoryId, status])
+  @@index([divisionId, confidentiality])
+  @@index([uploaderId])
+  @@index([deletedAt])
+  @@map("documents")
+}
+
+model DocumentVersion {
+  id              String   @id @default(cuid())
+  documentId      String   @map("document_id")
+  versionNo       Int      @map("version_no")
+  filePath        String   @map("file_path")
+  fileName        String   @map("file_name")
+  mimeType        String   @map("mime_type")
+  sizeBytes       Int      @map("size_bytes")
+  checksumSha256  String   @map("checksum_sha256") @db.VarChar(64)
+  uploadedById    String   @map("uploaded_by_id")
+  changeNote      String?  @map("change_note") @db.Text
+  isCurrent       Boolean  @default(false) @map("is_current")
+  ocrText         String?  @map("ocr_text") @db.LongText
+  ocrConfidence   Decimal? @map("ocr_confidence") @db.Decimal(5, 2)
+  ocrProcessedAt  DateTime? @map("ocr_processed_at")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  document   Document      @relation(fields: [documentId], references: [id])
+  uploadedBy User          @relation("VersionUploader", fields: [uploadedById], references: [id])
+  hashes     DocumentHash[]
+  approvals  ApprovalWorkflow[]
+
+  @@unique([documentId, versionNo])
+  @@index([documentId, isCurrent])
+  @@map("document_versions")
+}
+
+model DocumentMetadata {
+  id          String         @id @default(cuid())
+  documentId  String         @map("document_id")
+  key         String
+  value       String         @db.Text
+  source      MetadataSource @default(MANUAL)
+  confidence  Decimal?       @db.Decimal(5, 2)
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+
+  document Document @relation(fields: [documentId], references: [id])
+
+  @@unique([documentId, key])
+  @@map("document_metadata")
+}
+
+model DocumentHash {
+  id            String          @id @default(cuid())
+  documentId    String          @map("document_id")
+  versionId     String          @map("version_id")
+  algorithm     String          @default("SHA-256")
+  hashSha256    String          @map("hash_sha256") @db.VarChar(64)
+  hmacSignature String          @map("hmac_signature") @db.VarChar(64)
+  verifiedAt    DateTime?       @map("verified_at")
+  verifyStatus  IntegrityStatus @default(UNVERIFIED) @map("verify_status")
+  verifiedById  String?         @map("verified_by_id")
+  createdAt     DateTime        @default(now()) @map("created_at")
+
+  document   Document        @relation(fields: [documentId], references: [id])
+  version    DocumentVersion @relation(fields: [versionId], references: [id])
+  verifiedBy User?           @relation("HashVerifier", fields: [verifiedById], references: [id])
+
+  @@unique([versionId])
+  @@index([documentId])
+  @@map("document_hashes")
+}
+
+// --------------------------- PHYSICAL ARCHIVE ------------------------------
+
+model ArchiveBuilding {
+  id        String   @id @default(cuid())
+  companyId String   @map("company_id")
+  code      String
+  name      String
+  address   String?  @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  company Company       @relation(fields: [companyId], references: [id])
+  rooms   ArchiveRoom[]
+
+  @@unique([companyId, code])
+  @@map("archive_buildings")
+}
+
+model ArchiveRoom {
+  id         String   @id @default(cuid())
+  buildingId String   @map("building_id")
+  code       String
+  name       String
+  floor      String?
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  building ArchiveBuilding  @relation(fields: [buildingId], references: [id])
+  cabinets ArchiveCabinet[]
+
+  @@unique([buildingId, code])
+  @@map("archive_rooms")
+}
+
+model ArchiveCabinet {
+  id        String   @id @default(cuid())
+  roomId    String   @map("room_id")
+  code      String
+  name      String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  room    ArchiveRoom    @relation(fields: [roomId], references: [id])
+  shelves ArchiveShelf[]
+
+  @@unique([roomId, code])
+  @@map("archive_cabinets")
+}
+
+model ArchiveShelf {
+  id        String   @id @default(cuid())
+  cabinetId String   @map("cabinet_id")
+  code      String
+  name      String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  cabinet ArchiveCabinet @relation(fields: [cabinetId], references: [id])
+  boxes   ArchiveBox[]
+
+  @@unique([cabinetId, code])
+  @@map("archive_shelves")
+}
+
+model ArchiveBox {
+  id        String    @id @default(cuid())
+  shelfId   String    @map("shelf_id")
+  code      String    @unique
+  name      String
+  capacity  Int       @default(25)
+  deletedAt DateTime? @map("deleted_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  shelf    ArchiveShelf      @relation(fields: [shelfId], references: [id])
+  archives PhysicalArchive[]
+
+  @@index([shelfId])
+  @@map("archive_boxes")
+}
+
+model PhysicalArchive {
+  id              String            @id @default(cuid())
+  documentId      String            @unique @map("document_id")
+  physicalCode    String            @unique @map("physical_code")
+  availability    Availability      @default(STORED)
+  condition       PhysicalCondition @default(BAIK)
+  boxId           String?           @map("box_id")
+  custodianUserId String?           @map("custodian_user_id")
+  notes           String?           @db.Text
+  lastCheckedAt   DateTime?         @map("last_checked_at")
+  deletedAt       DateTime?         @map("deleted_at")
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @updatedAt @map("updated_at")
+
+  document  Document    @relation(fields: [documentId], references: [id])
+  box       ArchiveBox? @relation(fields: [boxId], references: [id])
+  custodian User?       @relation("ArchiveCustodian", fields: [custodianUserId], references: [id])
+
+  movements DocumentMovement[]
+  borrows   BorrowRequest[]
+
+  @@index([boxId])
+  @@index([availability])
+  @@map("physical_archives")
+}
+
+model QrCode {
+  id         String   @id @default(cuid())
+  code       String   @unique
+  entityType String   @map("entity_type")
+  entityId   String   @map("entity_id")
+  imagePath  String?  @map("image_path")
+  generatedAt DateTime @default(now()) @map("generated_at")
+
+  @@index([entityType, entityId])
+  @@map("qr_codes")
+}
+
+model DocumentMovement {
+  id                String         @id @default(cuid())
+  physicalArchiveId String         @map("physical_archive_id")
+  documentId        String         @map("document_id")
+  fromBoxId         String?        @map("from_box_id")
+  toBoxId           String?        @map("to_box_id")
+  movedById         String         @map("moved_by_id")
+  reason            MovementReason @default(RELOCATION)
+  movedAt           DateTime       @default(now()) @map("moved_at")
+  notes             String?        @db.Text
+
+  physicalArchive PhysicalArchive @relation(fields: [physicalArchiveId], references: [id])
+  document        Document        @relation(fields: [documentId], references: [id])
+  movedBy         User            @relation("MovementActor", fields: [movedById], references: [id])
+
+  @@index([physicalArchiveId, movedAt])
+  @@map("document_movements")
+}
+
+// ------------------------------ BORROWING ----------------------------------
+
+model BorrowRequest {
+  id                String       @id @default(cuid())
+  requestNo         String       @unique @map("request_no")
+  documentId        String       @map("document_id")
+  physicalArchiveId String       @map("physical_archive_id")
+  requesterId       String       @map("requester_id")
+  divisionId        String       @map("division_id")
+  purpose           String       @db.Text
+  requestedFrom     DateTime     @map("requested_from")
+  requestedUntil    DateTime     @map("requested_until")
+  status            BorrowStatus @default(SUBMITTED)
+  reviewedById      String?      @map("reviewed_by_id")
+  reviewedAt        DateTime?    @map("reviewed_at")
+  reviewNote        String?      @map("review_note") @db.Text
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+
+  document        Document        @relation(fields: [documentId], references: [id])
+  physicalArchive PhysicalArchive @relation(fields: [physicalArchiveId], references: [id])
+  requester       User            @relation("BorrowRequester", fields: [requesterId], references: [id])
+  division        Division        @relation(fields: [divisionId], references: [id])
+  reviewedBy      User?           @relation("BorrowReviewer", fields: [reviewedById], references: [id])
+  record          BorrowRecord?
+
+  @@index([status])
+  @@index([requesterId])
+  @@index([documentId])
+  @@map("borrow_requests")
+}
+
+model BorrowRecord {
+  id              String    @id @default(cuid())
+  borrowRequestId String    @unique @map("borrow_request_id")
+  handoverById    String    @map("handover_by_id")
+  handoverAt      DateTime  @map("handover_at")
+  dueAt           DateTime  @map("due_at")
+  returnedAt      DateTime? @map("returned_at")
+  receivedById    String?   @map("received_by_id")
+  returnCondition PhysicalCondition? @map("return_condition")
+  conditionNote   String?   @map("condition_note") @db.Text
+  overdueFlag     Boolean   @default(false) @map("overdue_flag")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  borrowRequest BorrowRequest @relation(fields: [borrowRequestId], references: [id])
+  handoverBy    User          @relation("BorrowHandover", fields: [handoverById], references: [id])
+  receivedBy    User?         @relation("BorrowReceiver", fields: [receivedById], references: [id])
+
+  @@index([dueAt])
+  @@map("borrow_records")
+}
+
+// --------------------------- APPROVAL WORKFLOW -----------------------------
+
+model ApprovalWorkflow {
+  id          String         @id @default(cuid())
+  documentId  String         @map("document_id")
+  versionId   String         @map("version_id")
+  status      ApprovalStatus @default(PENDING_VERIFICATION)
+  currentStep Int            @default(1) @map("current_step")
+  submittedById String       @map("submitted_by_id")
+  submittedAt DateTime       @default(now()) @map("submitted_at")
+  decidedById String?        @map("decided_by_id")
+  decidedAt   DateTime?      @map("decided_at")
+  decisionNote String?       @map("decision_note") @db.Text
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+
+  document    Document        @relation(fields: [documentId], references: [id])
+  version     DocumentVersion @relation(fields: [versionId], references: [id])
+  submittedBy User            @relation("ApprovalSubmitter", fields: [submittedById], references: [id])
+  decidedBy   User?           @relation("ApprovalDecider", fields: [decidedById], references: [id])
+  histories   ApprovalHistory[]
+
+  @@index([status])
+  @@index([documentId])
+  @@map("approval_workflows")
+}
+
+model ApprovalHistory {
+  id         String   @id @default(cuid())
+  workflowId String   @map("workflow_id")
+  step       Int
+  action     String
+  actorId    String   @map("actor_id")
+  note       String?  @db.Text
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  workflow ApprovalWorkflow @relation(fields: [workflowId], references: [id])
+  actor    User             @relation("ApprovalActor", fields: [actorId], references: [id])
+
+  @@index([workflowId, createdAt])
+  @@map("approval_histories")
+}
+
+// ---------------------- MONITORING & NOTIFICATION --------------------------
+
+model ContractMonitoring {
+  id              String         @id @default(cuid())
+  documentId      String         @unique @map("document_id")
+  picUserId       String?        @map("pic_user_id")
+  bucket          ExpiryBucket   @default(NONE)
+  followUpStatus  FollowUpStatus @default(BELUM_DITINDAKLANJUTI) @map("follow_up_status")
+  exposureValue   Decimal        @default(0) @db.Decimal(18, 2) @map("exposure_value")
+  isRevenueAtRisk Boolean        @default(false) @map("is_revenue_at_risk")
+  lastCheckedAt   DateTime?      @map("last_checked_at")
+  nextCheckAt     DateTime?      @map("next_check_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  document Document @relation(fields: [documentId], references: [id])
+  pic      User?    @relation("ContractPic", fields: [picUserId], references: [id])
+
+  @@index([bucket])
+  @@index([nextCheckAt])
+  @@map("contract_monitoring")
+}
+
+model Notification {
+  id         String           @id @default(cuid())
+  userId     String           @map("user_id")
+  type       NotificationType
+  title      String
+  message    String           @db.Text
+  entityType String?          @map("entity_type")
+  entityId   String?          @map("entity_id")
+  isRead     Boolean          @default(false) @map("is_read")
+  readAt     DateTime?        @map("read_at")
+  createdAt  DateTime         @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, isRead])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+// ------------------------- SECURITY & OPERATIONS ---------------------------
+
+model AuditLog {
+  id             Int      @id @default(autoincrement())
+  actorId        String?  @map("actor_id")
+  actorLabel     String?  @map("actor_label")
+  action         String
+  entityType     String?  @map("entity_type")
+  entityId       String?  @map("entity_id")
+  description    String?  @db.Text
+  ipAddress      String?  @map("ip_address")
+  userAgent      String?  @map("user_agent") @db.Text
+  metadata       Json?
+  prevHash       String?  @map("prev_hash") @db.VarChar(64)
+  entryHash      String   @map("entry_hash") @db.VarChar(64)
+  hmacSignature  String   @map("hmac_signature") @db.VarChar(64)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  actor User? @relation(fields: [actorId], references: [id])
+
+  @@index([createdAt])
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
+
+model BackupRecord {
+  id             String   @id @default(cuid())
+  filename       String
+  sizeBytes      Int      @map("size_bytes")
+  checksumSha256 String   @map("checksum_sha256") @db.VarChar(64)
+  encryptionAlgo String   @default("AES-256-GCM") @map("encryption_algo")
+  status         String   @default("COMPLETED")
+  createdById    String?  @map("created_by_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  createdBy User? @relation(fields: [createdById], references: [id])
+
+  @@map("backup_records")
+}
+
+model JobQueue {
+  id        String    @id @default(cuid())
+  type      String
+  payload   Json?
+  status    JobStatus @default(QUEUED)
+  attempts  Int       @default(0)
+  runAt     DateTime  @default(now()) @map("run_at")
+  lockedAt  DateTime? @map("locked_at")
+  lastError String?   @map("last_error") @db.Text
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  @@index([status, runAt])
+  @@map("job_queue")
+}
