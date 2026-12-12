@@ -202,6 +202,24 @@ export function canEditDocument(
   return document.uploaderId === userId && document.status === "DRAFT";
 }
 
+/**
+ * Nomor boks / lokasi penyimpanan hanya ditampilkan untuk Admin & Manager,
+ * atau peminjam yang pengajuannya sudah disetujui (APPROVED/HANDED_OVER/OVERDUE).
+ * Jadi staf harus mendapat persetujuan Admin dulu sebelum tahu lokasinya.
+ */
+export function canViewBoxLocation(role: RoleCode, hasApprovedBorrow = false): boolean {
+  if (role === "ADMIN_KEARSIPAN" || role === "MANAGER") return true;
+  return hasApprovedBorrow;
+}
+
+/** Status peminjaman yang membuka lokasi boks bagi peminjam. */
+export const LOCATION_GRANTING_BORROW_STATUSES = ["APPROVED", "HANDED_OVER", "OVERDUE"] as const;
+
+/** Sembunyikan segmen boks dari kode fisik, mis. ARS-A2-BOKS-01-005 → ARS-•••-005. */
+export function maskPhysicalCode(code: string): string {
+  return code.replace(/^(ARS)-.*-(\d{3})$/, "$1-•••-$2");
+}
+
 export function isAdmin(role: RoleCode): boolean {
   return role === "ADMIN_KEARSIPAN";
 }

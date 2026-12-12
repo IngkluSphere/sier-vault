@@ -18,6 +18,7 @@
     "audit:verify": "tsx scripts/verify-audit-chain.ts",
     "monitoring:run": "tsx scripts/run-monitoring.ts",
     "notifications:run": "tsx scripts/run-reminders.ts",
+    "viewer:token": "tsx scripts/viewer-token.ts",
     "docs:guidebook": "tsx scripts/generate-guidebook.ts",
     "backup:decrypt": "tsx scripts/decrypt-backup.ts",
     "postinstall": "node scripts/copy-pdf-worker.mjs"

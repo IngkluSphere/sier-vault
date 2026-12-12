@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { canAccessFile } from "@/lib/auth/roles";
 import { prisma } from "@/lib/db";
 import { readStoredFile } from "@/lib/storage";
+import { stampPdfWatermark } from "@/lib/security/watermark-pdf";
 import { writeAuditLog } from "@/lib/services/audit";
 import { getRequestContext } from "@/lib/utils/request";
 
@@ -66,6 +67,26 @@ export async function GET(
 
   const url = new URL(request.url);
   const download = url.searchParams.get("download") === "1";
+
+  // Dokumen RAHASIA: watermark dibakar ke PDF saat diunduh (bukan overlay UI).
+  if (
+    download &&
+    version.document.confidentiality === "RAHASIA" &&
+    version.mimeType === "application/pdf"
+  ) {
+    try {
+      const stamp = new Date().toISOString().slice(0, 16).replace("T", " ");
+      data = await stampPdfWatermark(
+        data,
+        `RAHASIA · ${version.document.docNumber} · ${user.email} · ${stamp}`,
+      );
+    } catch {
+      return NextResponse.json(
+        { error: "Watermark gagal dibuat. Coba lagi atau hubungi Admin." },
+        { status: 500 },
+      );
+    }
+  }
 
   await writeAuditLog({
     actorId: user.id,

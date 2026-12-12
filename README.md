@@ -198,7 +198,8 @@ Catatan jujur:
 - Pratinjau/unduh melewati route `/api/files/[versionId]` yang memeriksa role,
   divisi, dan tingkat kerahasiaan pada setiap permintaan.
 - Dokumen `RAHASIA` menampilkan watermark overlay berisi nomor dokumen dan email
-  pembuka. Watermark ini **bukan DRM**; screenshot masih mungkin.
+  pembuka; saat **diunduh dalam bentuk PDF**, watermark dibakar ke setiap halaman.
+  Ini tetap **bukan DRM** - screenshot masih mungkin.
 - Setiap pratinjau/unduhan dan penolakan akses dicatat di audit log.
 
 ### Registrasi mandiri
@@ -461,7 +462,7 @@ Detail ERD dan matriks hak akses: [`docs/ARSITEKTUR.md`](docs/ARSITEKTUR.md).
 - Penulisan audit log berjalan dalam transaksi singkat; pada trafik sangat tinggi perlu lock/queue agar tidak ada dua entri dengan `prev_hash` sama.
 - OCR Tesseract **tidak 100% akurat**; selalu ada langkah verifikasi manual dan confidence score. Hanya 10 halaman pertama yang diproses.
 - OCR pertama memerlukan internet untuk mengunduh data bahasa `ind+eng`. Setelah itu di-cache browser.
-- Watermark pratinjau adalah **overlay UI**, bukan DRM; screenshot masih mungkin. Burn-in ke file unduhan belum diterapkan.
+- Watermark pratinjau adalah **overlay UI**, bukan DRM; screenshot masih mungkin. Untuk PDF, watermark ikut dibakar saat unduhan; untuk gambar belum.
 - File disimpan **tidak terenkripsi** di filesystem lokal (`storage/`). Untuk produksi, gunakan disk terenkripsi atau object storage dengan enkripsi at-rest.
 - Belum ada pemindaian antivirus/malware pada berkas yang diunggah.
 - Rate limiting login belum ada (dijadwalkan Tahap 6 bersama hardening).

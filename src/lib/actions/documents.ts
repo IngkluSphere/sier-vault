@@ -259,3 +259,58 @@ export async function verifyDocumentHashAction(formData: FormData): Promise<void
   revalidatePath(`/documents/${documentId}`);
   redirect(`/documents/${documentId}?verified=${status.toLowerCase()}`);
 }
+
+
+/** Jadikan versi lama sebagai versi aktif (tanpa menimpa berkas apa pun). */
+export async function restoreDocumentVersionAction(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  const documentId = String(formData.get("id") ?? "");
+  const versionId = String(formData.get("versionId") ?? "");
+  if (!documentId || !versionId) redirect("/documents");
+
+  const document = await prisma.document.findFirst({
+    where: { id: documentId, deletedAt: null },
+    include: { versions: { where: { id: versionId } } },
+  });
+  if (!document) redirect("/documents?error=Dokumen%20tidak%20ditemukan");
+
+  if (!canEditDocument(user.role, user.id, user.divisionId, document)) {
+    redirect("/forbidden");
+  }
+
+  const version = document.versions[0];
+  if (!version) redirect(`/documents/${documentId}?error=Versi%20tidak%20ditemukan`);
+  if (version.isCurrent) {
+    redirect(`/documents/${documentId}?error=Versi%20tersebut%20sudah%20aktif`);
+  }
+
+  const requestContext = await getRequestContext();
+
+  await prisma.$transaction(async (tx) => {
+    await tx.documentVersion.updateMany({
+      where: { documentId },
+      data: { isCurrent: false },
+    });
+    await tx.documentVersion.update({
+      where: { id: versionId },
+      data: { isCurrent: true },
+    });
+
+    await writeAuditLog(
+      {
+        actorId: user.id,
+        actorLabel: user.email,
+        action: "DOCUMENT_VERSION_RESTORED",
+        entityType: "DOCUMENT",
+        entityId: documentId,
+        description: `Menjadikan versi v${version.versionNo} sebagai versi aktif ${document.docNumber}`,
+        metadata: { versionId, versionNo: version.versionNo },
+        ...requestContext,
+      },
+      tx,
+    );
+  });
+
+  revalidatePath(`/documents/${documentId}`);
+  redirect(`/documents/${documentId}?restored=${version.versionNo}`);
+}

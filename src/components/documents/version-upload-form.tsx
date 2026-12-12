@@ -1,13 +1,18 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { FileUp, Loader2, UploadCloud, X } from "lucide-react";
+import { FileUp, Loader2, ScanText, UploadCloud, X } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  runBrowserOcr,
+  type OcrProgress,
+  type OcrResult,
+} from "@/lib/ocr/browser-ocr";
 
 const ACCEPTED = ["application/pdf", "image/jpeg", "image/png"];
 const MAX_BYTES = 15 * 1024 * 1024;
@@ -26,9 +31,43 @@ export function VersionUploadForm({
 }) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [ocrRunning, setOcrRunning] = useState(false);
+  const [ocrProgress, setOcrProgress] = useState<OcrProgress | null>(null);
+  const [ocrResult, setOcrResult] = useState<OcrResult | null>(null);
+  const [ocrError, setOcrError] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => abortRef.current?.abort();
+  }, []);
+
+  async function runOcr(next: File) {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setOcrRunning(true);
+    setOcrResult(null);
+    setOcrError(null);
+    setOcrProgress(null);
+
+    try {
+      const result = await runBrowserOcr(next, setOcrProgress, controller.signal);
+      setOcrResult(result);
+    } catch (ocrFailure) {
+      if (controller.signal.aborted) return;
+      setOcrError(
+        ocrFailure instanceof Error
+          ? ocrFailure.message
+          : "OCR gagal dijalankan. Versi tetap bisa diunggah tanpa teks OCR.",
+      );
+    } finally {
+      setOcrRunning(false);
+      abortRef.current = null;
+    }
+  }
 
   function pick(next: File | null | undefined) {
     if (!next) return;
@@ -46,6 +85,7 @@ export function VersionUploadForm({
     }
     setError(null);
     setFile(next);
+    void runOcr(next);
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -59,6 +99,8 @@ export function VersionUploadForm({
 
     const formData = new FormData(event.currentTarget);
     formData.set("file", file);
+    formData.set("ocrText", ocrResult?.text ?? "");
+    formData.set("ocrConfidence", ocrResult ? String(ocrResult.confidence) : "");
 
     try {
       const response = await fetch(`/api/documents/${documentId}/versions`, {
@@ -132,6 +174,40 @@ export function VersionUploadForm({
             <X className="size-3.5" />
           </button>
         </div>
+      ) : null}
+
+      {ocrRunning ? (
+        <div className="rounded-lg border border-line bg-canvas/60 p-3">
+          <div className="flex items-center justify-between text-[11.5px] text-muted">
+            <span className="flex items-center gap-1.5">
+              <ScanText className="size-3.5 text-accent-blue" />
+              {ocrProgress?.message ?? "Menyiapkan OCR…"}
+            </span>
+            <span className="tabular">{ocrProgress?.percent ?? 0}%</span>
+          </div>
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-navy-50">
+            <div
+              className="h-full rounded-full bg-accent-blue transition-[width] duration-300"
+              style={{ width: `${ocrProgress?.percent ?? 3}%` }}
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => abortRef.current?.abort()}
+            className="mt-2 text-[11px] font-medium text-navy-800 underline-offset-2 hover:underline"
+          >
+            Lewati OCR
+          </button>
+        </div>
+      ) : ocrResult ? (
+        <p className="rounded-lg bg-emerald-50 px-3 py-2 text-[11.5px] text-emerald-800">
+          OCR selesai - confidence {ocrResult.confidence}% ({ocrResult.pageCount} halaman). Teks
+          ikut disimpan sebagai saran pencarian.
+        </p>
+      ) : ocrError ? (
+        <Alert tone="warning" title="OCR tidak selesai">
+          {ocrError}
+        </Alert>
       ) : null}
 
       <div className="space-y-1.5">

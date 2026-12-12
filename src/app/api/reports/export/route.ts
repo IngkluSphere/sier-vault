@@ -36,7 +36,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Laporan ini khusus Admin Kearsipan." }, { status: 403 });
   }
 
-  const rows = await loadReport(type);
+  const rows = await loadReport(type, { role: user.role });
   const stamp = new Date().toISOString().slice(0, 10);
   const filename = `sier-vault-${type}-${stamp}.${format === "csv" ? "csv" : "pdf"}`;
 

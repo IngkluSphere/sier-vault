@@ -225,6 +225,21 @@ async function main() {
     bold,
   };
 
+  // ------------------------------ DAFTAR ISI ------------------------------
+  ctx = heading(ctx, "Isi Panduan", 2);
+  for (const item of [
+    "1. Deskripsi Program",
+    "2. Peran Pengguna & Akun Demo",
+    "3. Menjalankan Aplikasi",
+    "4. Tata Cara Penggunaan (per modul)",
+    "5. Deployment & Konfigurasi",
+    "6. Pertanyaan Umum",
+    "7. Keamanan & Batasan",
+    "8. Troubleshooting",
+  ]) {
+    ctx = bullet(ctx, item);
+  }
+
   // ------------------------------ RINGKASAN ------------------------------
   ctx = heading(ctx, "1. Deskripsi Program");
   ctx = drawLines(
@@ -257,6 +272,7 @@ async function main() {
   ctx = kv(ctx, "Manager:", "mengelola arsip dan arsip fisik, memberi keputusan persetujuan, menangani peminjaman, monitoring kontrak, dan audit log; tanpa kelola pengguna/lokasi.");
   ctx = kv(ctx, "Divisi Hukum & Bisnis:", "mengelola kontrak/izin, memantau masa berlaku dan Revenue at Risk, mengajukan peminjaman.");
   ctx = kv(ctx, "Staf Umum:", "mengunggah dokumen Internal/Publik, mencari dokumen sesuai kewenangan, mengajukan peminjaman dan memantau statusnya.");
+  ctx = kv(ctx, "Ringkas:", "Admin mengelola semuanya; Manager mengelola arsip & persetujuan tanpa pengguna/lokasi; Hukum fokus kontrak, izin, monitoring; Staf fokus dokumen internal dan peminjaman.");
   ctx = drawLines(ctx, "Kata sandi semua akun demo: SierVault#2026", { size: 9.5, font: bold, gap: 3 });
   for (const akun of [
     "admin@sier-vault.test - Admin Kearsipan, divisi Kearsipan",
@@ -318,7 +334,7 @@ async function main() {
   for (const step of [
     "Dari detail dokumen, klik Tambah versi.",
     "Pilih berkas baru (PDF/JPG/PNG) dan isi catatan perubahan, lalu Simpan versi baru.",
-    "Versi baru menjadi aktif; versi lama tetap dapat dibuka/diunduh dari tabel Riwayat versi sesuai kewenangan.",
+    "Versi baru menjadi aktif; versi lama tetap dapat dibuka/diunduh, dibandingkan, atau dipulihkan menjadi versi aktif dari tabel Riwayat versi.",
     "Setiap versi punya checksum sendiri, sehingga perubahan isi dapat dibuktikan.",
   ]) ctx = bullet(ctx, step);
 
@@ -353,7 +369,7 @@ async function main() {
     "Admin menerima notifikasi lalu menyetujui/menolak dengan catatan.",
     "Setelah disetujui, Admin mencatat serah terima dan batas pengembalian; status arsip menjadi Dipinjam.",
     "Saat dikembalikan, Admin memilih kondisi dokumen. Status arsip kembali Tersimpan (kondisi Baik) atau Rusak.",
-    "Pemohon dapat membatalkan selama dokumen belum diserahkan.",
+    "Pemohon dapat membatalkan selama dokumen belum diserahkan; Admin/Manager dapat memperpanjang batas pengembalian.",
   ]) ctx = bullet(ctx, step);
 
   ctx = heading(ctx, "4.9 Monitoring kontrak & Revenue at Risk", 2);
@@ -407,14 +423,62 @@ async function main() {
   ]) ctx = bullet(ctx, step);
 
   // ------------------------------- KEAMANAN -------------------------------
-  ctx = heading(ctx, "5. Keamanan & Batasan yang Perlu Diketahui");
+  ctx = heading(ctx, "5. Deployment & Konfigurasi");
+  ctx = drawLines(
+    ctx,
+    "Aplikasi ini membutuhkan Node.js, MySQL, dan penyimpanan file. GitHub hanya menyimpan kode; aplikasi harus dijalankan di server atau platform hosting.",
+    { size: 9.5 },
+  );
+
+  ctx = heading(ctx, "5.1 Environment variable", 2);
+  for (const env of [
+    "DATABASE_URL - wajib, harus berawalan mysql:// (bukan postgres://).",
+    "AUTH_SECRET - wajib, minimal 32 karakter, untuk menandatangani sesi login.",
+    "AUDIT_HMAC_KEY - wajib, minimal 32 karakter, untuk tanda tangan audit log. Jangan diubah setelah ada data.",
+    "BACKUP_KEY - opsional; kunci enkripsi backup (fallback AUTH_SECRET).",
+    "STORAGE_ROOT - folder penyimpanan file dokumen (default ./storage).",
+  ]) {
+    ctx = bullet(ctx, env);
+  }
+
+  ctx = heading(ctx, "5.2 Menjalankan di VPS", 2);
+  for (const step of [
+    "Pasang Node.js 20+, MySQL, lalu clone repository dari GitHub.",
+    "npm ci, isi .env, lalu npx prisma migrate deploy dan npm run db:seed.",
+    "npm run build lalu npm start di belakang Nginx/Caddy dengan HTTPS.",
+    "Batasi akses MySQL ke localhost dan buat user database khusus (bukan root).",
+    "Jadwalkan npm run notifications:run dan npm run monitoring:run bila diperlukan.",
+  ]) {
+    ctx = bullet(ctx, step);
+  }
+
+  ctx = heading(ctx, "5.3 Catatan Vercel dan platform serverless", 2);
+  for (const note of [
+    "DATABASE_URL harus URL MySQL yang bisa diakses publik; database lokal 127.0.0.1 tidak bisa dijangkau.",
+    "Filesystem Vercel bersifat sementara: file unggahan, pratinjau, dan backup akan hilang kecuali memakai object storage.",
+    "Integrasi Postgres (POSTGRES_URL dsb.) tidak kompatibel - aplikasi ini MySQL.",
+    "Platform PaaS lain (Railway, Render, Fly.io) dengan volume persisten lebih cocok tanpa VPS.",
+  ]) {
+    ctx = bullet(ctx, note);
+  }
+
+  ctx = heading(ctx, "6. Pertanyaan Umum");
+  ctx = kv(ctx, "Login gagal di hosting?", "Periksa DATABASE_URL (awalan mysql://), pastikan database dapat diakses dari internet, dan migrasi sudah dijalankan.");
+  ctx = kv(ctx, "Dokumen hilang setelah deploy?", "Penyimpanan serverless tidak permanen; pindahkan file ke object storage atau gunakan VPS/volume.");
+  ctx = kv(ctx, "Bagaimana membuka backup?", "npm run backup:decrypt -- storage/backups/<file>.json.enc");
+  ctx = kv(ctx, "OCR tidak berjalan?", "Pemakaian pertama butuh internet untuk data bahasa ind+eng; gunakan tombol Lewati OCR bila offline.");
+  ctx = kv(ctx, "Kenapa angka di dashboard berubah setelah memilih periode?", "Filter periode membatasi KPI berbasis kejadian; metrik kondisi saat ini diberi label (saat ini).");
+  ctx = kv(ctx, "Apakah dokumen digital menggantikan aslinya?", "Tidak. Arsip fisik asli tetap bukti hukum utama.");
+
+  ctx = heading(ctx, "7. Keamanan & Batasan yang Perlu Diketahui");
+
   for (const item of [
     "Kata sandi di-hash bcrypt; sesi berupa JWT HS256 di cookie httpOnly berumur 8 jam; role dan status akun dibaca ulang dari database pada setiap permintaan.",
     "Hak akses diperiksa di server (halaman, query, dan route berkas), bukan hanya menyembunyikan menu.",
     "Berkas hanya disajikan lewat route terproteksi; setiap pratinjau/unduhan/penolakan dicatat di audit log.",
     "Hash chain audit bersifat tamper-evident, bukan tamper-proof. Jaga AUDIT_HMAC_KEY di server.",
     "OCR tidak 100% akurat (maksimal 10 halaman pertama) dan hasilnya selalu dapat dikoreksi manual.",
-    "Watermark dokumen Rahasia adalah overlay UI, bukan DRM; screenshot masih mungkin terjadi.",
+    "Watermark dokumen Rahasia tampil sebagai overlay UI, dan dibakar ke dalam PDF saat diunduh (bukan DRM; screenshot tetap mungkin).",
     "Dokumen digital adalah salinan kerja - arsip fisik asli tetap bukti hukum utama.",
     "Berkas disimpan tidak terenkripsi di folder storage pada prototipe ini; untuk produksi gunakan disk terenkripsi/object storage.",
     "Rate limiting login, pemindaian antivirus, dan CSP lengkap dijadwalkan pada tahap hardening.",
@@ -423,7 +487,7 @@ async function main() {
   }
 
   // ------------------------------ TROUBLESHOOT ------------------------------
-  ctx = heading(ctx, "6. Troubleshooting Singkat");
+  ctx = heading(ctx, "8. Troubleshooting Singkat");
   ctx = kv(ctx, "P1001:", "MySQL belum berjalan atau port salah. Nyalakan MySQL dan periksa DATABASE_URL.");
   ctx = kv(ctx, "AUTH_SECRET:", "Harus minimal 32 karakter. Restart npm run dev setelah mengubah .env.");
   ctx = kv(ctx, "Halaman error:", "Pastikan migrasi dan seed sudah dijalankan (npm run db:seed).");

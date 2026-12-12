@@ -63,7 +63,7 @@ export default async function ReportsPage({
   const canAudit = can(user.role, "audit.view");
   const allowed = !definition.adminOnly || canAudit;
 
-  const rows = allowed ? await loadReport(type) : [];
+  const rows = allowed ? await loadReport(type, { role: user.role }) : [];
   const preview = rows.slice(0, 15);
   const entries = Object.values(REPORTS).filter((report) => !report.adminOnly || canAudit);
 

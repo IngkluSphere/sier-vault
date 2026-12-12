@@ -66,6 +66,22 @@ export async function POST(
     return jsonError(parsedMeta.error.issues[0]?.message ?? "Catatan perubahan tidak valid.");
   }
 
+  const ocrTextRaw = formData.get("ocrText");
+  const ocrText =
+    typeof ocrTextRaw === "string" && ocrTextRaw.trim() ? ocrTextRaw.slice(0, 400_000) : null;
+  const ocrConfidenceRaw = formData.get("ocrConfidence");
+  const ocrConfidenceNumber =
+    typeof ocrConfidenceRaw === "string" && ocrConfidenceRaw !== ""
+      ? Number(ocrConfidenceRaw)
+      : null;
+  const ocrConfidence =
+    ocrConfidenceNumber !== null &&
+    Number.isFinite(ocrConfidenceNumber) &&
+    ocrConfidenceNumber >= 0 &&
+    ocrConfidenceNumber <= 100
+      ? ocrConfidenceNumber
+      : null;
+
   const buffer = Buffer.from(await file.arrayBuffer());
   const actualMime = detectMimeType(buffer);
   if (!actualMime || !ALLOWED_MIME_TYPES[actualMime]) {
@@ -125,6 +141,9 @@ export async function POST(
           uploadedById: user.id,
           changeNote: parsedMeta.data.changeNote ?? "Revisi tanpa catatan",
           isCurrent: true,
+          ocrText,
+          ocrConfidence,
+          ocrProcessedAt: ocrText ? new Date() : null,
         },
       });
 

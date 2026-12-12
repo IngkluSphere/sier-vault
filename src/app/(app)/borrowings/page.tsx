@@ -12,7 +12,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
-import { can } from "@/lib/auth/roles";
+import { can, canViewBoxLocation, maskPhysicalCode } from "@/lib/auth/roles";
 import { prisma } from "@/lib/db";
 import { BORROW_STATUS_LABELS } from "@/lib/utils/labels";
 import { formatDate, formatNumber } from "@/lib/utils/format";
@@ -91,7 +91,7 @@ export default async function BorrowingsPage({
       orderBy: { createdAt: "desc" },
       take: 100,
       include: {
-        document: { select: { id: true, docNumber: true, title: true } },
+        document: { select: { id: true, docNumber: true, title: true, status: true } },
         requester: { select: { name: true } },
         division: { select: { name: true } },
         physicalArchive: { select: { id: true, physicalCode: true } },
@@ -227,7 +227,12 @@ export default async function BorrowingsPage({
                           {request.document.docNumber} · {request.document.title}
                         </span>
                         <span className="mt-1 block text-[10.5px] text-slate-400">
-                          {request.physicalArchive.physicalCode}
+                          {canViewBoxLocation(
+                              user.role,
+                              ["APPROVED", "HANDED_OVER", "OVERDUE"].includes(request.status),
+                            )
+                            ? request.physicalArchive.physicalCode
+                            : maskPhysicalCode(request.physicalArchive.physicalCode)}
                         </span>
                       </Link>
                     </TableCell>

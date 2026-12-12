@@ -18,6 +18,7 @@ import type { DashboardWidget } from "@/lib/dashboard-widgets";
 import { formatDateTime, formatNumber, formatRelative } from "@/lib/utils/format";
 import { actionLabel } from "@/lib/utils/labels";
 import { BUCKET_LABELS } from "@/lib/services/monitoring";
+import { cn } from "@/lib/utils/cn";
 import { ExpiryChart, type ExpiryDatum } from "@/components/charts/expiry-chart";
 import { UploadTrendChart } from "@/components/charts/upload-trend-chart";
 import { DashboardSettings } from "@/components/dashboard/dashboard-settings";
@@ -281,38 +282,37 @@ export async function AdminDashboard({
       ) : null}
 
       {show("secondary") ? (
-        <section
-          className="animate-fade-up mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5"
-          style={{ animationDelay: "120ms" }}
-        >
-          {secondary.map((item) => {
-            const Icon = item.icon;
-            const body = (
-              <>
-                <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-canvas text-navy-700 transition-colors group-hover:bg-navy-50">
-                  <Icon className="size-4" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block font-display text-[16px] font-semibold leading-tight text-navy-900 tabular">
-                    {item.value}
+        <Card className="animate-fade-up mt-3 overflow-hidden" style={{ animationDelay: "120ms" }}>
+          <div className="grid grid-cols-2 gap-px bg-line sm:grid-cols-3 xl:grid-cols-5">
+            {secondary.map((item) => {
+              const Icon = item.icon;
+              const body = (
+                <>
+                  <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-canvas text-navy-700 transition-colors group-hover:bg-navy-50">
+                    <Icon className="size-4" />
                   </span>
-                  <span className="block truncate text-[10.5px] text-muted">{item.label}</span>
-                </span>
-              </>
-            );
-            const className =
-              "group flex items-center gap-2.5 rounded-[var(--radius-card)] border border-line bg-surface px-3 py-2.5 transition-all duration-300 hover:border-navy-200";
-            return item.href ? (
-              <Link key={item.label} href={item.href} className={className}>
-                {body}
-              </Link>
-            ) : (
-              <div key={item.label} className={className}>
-                {body}
-              </div>
-            );
-          })}
-        </section>
+                  <span className="min-w-0">
+                    <span className="block font-display text-[17px] font-semibold leading-tight text-navy-900 tabular">
+                      {item.value}
+                    </span>
+                    <span className="block truncate text-[10.5px] text-muted">{item.label}</span>
+                  </span>
+                </>
+              );
+              const className =
+                "group flex items-center gap-2.5 bg-surface px-3.5 py-3 transition-colors hover:bg-navy-50/60";
+              return item.href ? (
+                <Link key={item.label} href={item.href} className={className}>
+                  {body}
+                </Link>
+              ) : (
+                <div key={item.label} className={className}>
+                  {body}
+                </div>
+              );
+            })}
+          </div>
+        </Card>
       ) : null}
 
       {show("charts") ? (
@@ -323,7 +323,10 @@ export async function AdminDashboard({
           <Card className="lg:col-span-2">
             <CardHeader>
               <CardTitle>Tren unggahan dokumen</CardTitle>
-              <CardDescription>Jumlah dokumen digital masuk per bulan.</CardDescription>
+              <CardDescription>
+                {trendData.length} bulan terakhir ·{" "}
+                {formatNumber(trendData.reduce((sum, datum) => sum + datum.value, 0))} dokumen
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <UploadTrendChart data={trendData} />
@@ -377,7 +380,13 @@ export async function AdminDashboard({
                       {recentActivity.map((entry) => (
                         <TableRow key={entry.id}>
                           <TableCell className="pl-5">
-                            <p className="text-[12.5px] font-medium text-navy-900">
+                            <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-navy-900">
+                              <span
+                                className={cn(
+                                  "size-1.5 shrink-0 rounded-full",
+                                  activityTone(entry.action),
+                                )}
+                              />
                               {actionLabel(entry.action)}
                             </p>
                             {entry.description ? (
@@ -407,27 +416,41 @@ export async function AdminDashboard({
                 <CardTitle>Status integritas</CardTitle>
                 <CardDescription>Checksum SHA-256 per versi.</CardDescription>
               </CardHeader>
-              <CardContent className="space-y-4">
-                {[
-                  { key: "VALID", label: "Valid", value: integrity.VALID, bar: "bg-emerald-500", text: "text-emerald-700" },
-                  { key: "INVALID", label: "Tidak valid", value: integrity.INVALID, bar: "bg-red-500", text: "text-red-700" },
-                  { key: "UNVERIFIED", label: "Belum diverifikasi", value: integrity.UNVERIFIED, bar: "bg-slate-400", text: "text-slate-600" },
-                ].map((row) => (
-                  <div key={row.key}>
-                    <div className="flex items-baseline justify-between gap-2">
-                      <p className="text-[12.5px] font-medium text-navy-900">{row.label}</p>
-                      <p className={`text-[12.5px] font-semibold tabular ${row.text}`}>
-                        {formatNumber(row.value)}
-                      </p>
-                    </div>
-                    <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
-                      <div
-                        className={`h-full rounded-full ${row.bar}`}
-                        style={{ width: `${percentage(row.value, integrityTotal)}%` }}
-                      />
+              <CardContent>
+                <div className="flex items-center gap-4">
+                  <div className="relative shrink-0">
+                    <IntegrityDonut
+                      valid={integrity.VALID}
+                      invalid={integrity.INVALID}
+                      unverified={integrity.UNVERIFIED}
+                    />
+                    <div className="absolute inset-0 grid place-items-center text-center">
+                      <div>
+                        <p className="font-display text-xl font-semibold leading-none text-navy-900 tabular">
+                          {percentage(integrity.VALID, integrityTotal)}%
+                        </p>
+                        <p className="mt-0.5 text-[9px] text-muted">valid</p>
+                      </div>
                     </div>
                   </div>
-                ))}
+                  <ul className="min-w-0 flex-1 space-y-2.5">
+                    {[
+                      { key: "VALID", label: "Valid", value: integrity.VALID, dot: "bg-emerald-500", text: "text-emerald-700" },
+                      { key: "INVALID", label: "Tidak valid", value: integrity.INVALID, dot: "bg-red-500", text: "text-red-700" },
+                      { key: "UNVERIFIED", label: "Belum dicek", value: integrity.UNVERIFIED, dot: "bg-slate-400", text: "text-slate-600" },
+                    ].map((row) => (
+                      <li key={row.key} className="flex items-center justify-between gap-2 text-[11.5px]">
+                        <span className="flex items-center gap-1.5 text-muted">
+                          <span className={cn("size-2 rounded-full", row.dot)} />
+                          {row.label}
+                        </span>
+                        <span className={cn("font-semibold tabular", row.text)}>
+                          {formatNumber(row.value)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               </CardContent>
             </Card>
           ) : null}
@@ -435,35 +458,95 @@ export async function AdminDashboard({
       ) : null}
 
       {show("notes") ? (
-        <section
-          className="animate-fade-up mt-4 grid gap-3 md:grid-cols-3"
-          style={{ animationDelay: "300ms" }}
-        >
-          <div className="flex items-start gap-2 rounded-[var(--radius-card)] border border-amber-100 bg-amber-50/70 p-3">
-            <BadgeCheck className="mt-0.5 size-4 shrink-0 text-amber-600" />
-            <p className="text-[12px] leading-relaxed text-amber-900">
-              <span className="font-semibold">{pendingVerification} dokumen</span> menunggu
-              verifikasi.
-            </p>
-          </div>
-          <div className="flex items-start gap-2 rounded-[var(--radius-card)] border border-sky-100 bg-sky-50/70 p-3">
-            <Archive className="mt-0.5 size-4 shrink-0 text-sky-600" />
-            <p className="text-[12px] leading-relaxed text-sky-900">
-              <span className="font-semibold">{borrowed} dokumen asli</span> sedang dipinjam.
-            </p>
-          </div>
-          <div className="flex items-start gap-2 rounded-[var(--radius-card)] border border-line bg-canvas p-3">
-            <ShieldCheck className="mt-0.5 size-4 shrink-0 text-navy-700" />
-            <p className="text-[12px] leading-relaxed text-navy-900">
-              Backup terakhir:{" "}
-              <span className="font-semibold">
-                {lastBackup ? formatRelative(lastBackup.createdAt) : "belum pernah"}
-              </span>
-              .
-            </p>
-          </div>
-        </section>
+        <Card className="animate-fade-up mt-4" style={{ animationDelay: "300ms" }}>
+          <CardContent className="divide-y divide-line p-0">
+            <div className="flex items-start gap-2.5 px-4 py-3">
+              <BadgeCheck className="mt-0.5 size-4 shrink-0 text-amber-600" />
+              <p className="text-[12px] leading-relaxed text-navy-800">
+                <span className="font-semibold">{pendingVerification} dokumen</span> menunggu
+                verifikasi.
+              </p>
+            </div>
+            <div className="flex items-start gap-2.5 px-4 py-3">
+              <Archive className="mt-0.5 size-4 shrink-0 text-sky-600" />
+              <p className="text-[12px] leading-relaxed text-navy-800">
+                <span className="font-semibold">{borrowed} dokumen asli</span> sedang dipinjam.
+              </p>
+            </div>
+            <div className="flex items-start gap-2.5 px-4 py-3">
+              <ShieldCheck className="mt-0.5 size-4 shrink-0 text-navy-700" />
+              <p className="text-[12px] leading-relaxed text-navy-800">
+                Backup terakhir:{" "}
+                <span className="font-semibold">
+                  {lastBackup ? formatRelative(lastBackup.createdAt) : "belum pernah"}
+                </span>
+                .
+              </p>
+            </div>
+          </CardContent>
+        </Card>
       ) : null}
     </div>
+  );
+}
+
+/** Warna titik untuk jenis aktivitas pada feed audit. */
+function activityTone(action: string): string {
+  if (action.startsWith("BORROW")) return "bg-amber-500";
+  if (action.startsWith("USER")) return "bg-teal-500";
+  if (action.includes("DENIED") || action.includes("FAILED")) return "bg-red-500";
+  if (action.startsWith("DOCUMENT") || action === "HASH_VERIFIED") return "bg-sky-500";
+  return "bg-navy-400";
+}
+
+/** Donat komposisi status integritas (SVG, tanpa dependensi). */
+function IntegrityDonut({
+  valid,
+  invalid,
+  unverified,
+}: {
+  valid: number;
+  invalid: number;
+  unverified: number;
+}) {
+  const total = Math.max(1, valid + invalid + unverified);
+  const radius = 36;
+  const circumference = 2 * Math.PI * radius;
+  const segments = [
+    { value: valid, color: "#10b981" },
+    { value: invalid, color: "#ef4444" },
+    { value: unverified, color: "#94a3b8" },
+  ];
+
+  let offset = 0;
+  return (
+    <svg viewBox="0 0 100 100" className="size-[112px] -rotate-90" aria-hidden="true">
+      <circle
+        cx="50"
+        cy="50"
+        r={radius}
+        fill="none"
+        stroke="var(--color-line)"
+        strokeWidth="11"
+      />
+      {segments.map((segment, index) => {
+        const length = (segment.value / total) * circumference;
+        const circle = (
+          <circle
+            key={index}
+            cx="50"
+            cy="50"
+            r={radius}
+            fill="none"
+            stroke={segment.color}
+            strokeWidth="11"
+            strokeDasharray={`${length} ${circumference - length}`}
+            strokeDashoffset={-offset}
+          />
+        );
+        offset += length;
+        return circle;
+      })}
+    </svg>
   );
 }

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowLeft, Handshake, Info, Send } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
+import { can, maskPhysicalCode } from "@/lib/auth/roles";
 import { prisma } from "@/lib/db";
 import { documentScopeFor } from "@/lib/services/document-access";
 import { submitBorrowAction } from "@/lib/actions/borrowings";
@@ -42,7 +43,7 @@ export default async function NewBorrowPage({
     },
     orderBy: { physicalCode: "asc" },
     include: {
-      document: { select: { docNumber: true, title: true, confidentiality: true } },
+      document: { select: { docNumber: true, title: true, confidentiality: true, status: true } },
       box: {
         include: {
           shelf: { include: { cabinet: { include: { room: true } } } },
@@ -125,17 +126,17 @@ export default async function NewBorrowPage({
                   </option>
                   {archives.map((archive) => (
                     <option key={archive.id} value={archive.id}>
-                      {archive.physicalCode} — {archive.document.docNumber} ({archive.document.title})
+                      {can(user.role, "physical.manage")
+                        ? archive.physicalCode
+                        : maskPhysicalCode(archive.physicalCode)}{" "}
+                      — {archive.document.docNumber} ({archive.document.title})
                     </option>
                   ))}
                 </Select>
                 {selected ? (
                   <p className="rounded-lg border border-line bg-canvas/60 p-2 text-[11px] leading-relaxed text-muted">
-                    Lokasi:{" "}
-                    {selected.box
-                      ? `${selected.box.shelf.cabinet.room.name} › ${selected.box.shelf.name} › ${selected.box.name}`
-                      : "belum ditempatkan"}{" "}
-                    · Kerahasiaan {selected.document.confidentiality}
+                    Kerahasiaan {selected.document.confidentiality} · Lokasi boks diberikan
+                    setelah pengajuan disetujui.
                   </p>
                 ) : null}
               </div>

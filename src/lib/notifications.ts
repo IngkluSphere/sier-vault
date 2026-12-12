@@ -18,6 +18,11 @@ export function notificationTarget(
       return { href: `/borrowings/${entityId}`, label: "Buka peminjaman" };
     case "PHYSICAL_ARCHIVE":
       return { href: `/physical/${entityId}`, label: "Buka arsip fisik" };
+    case "ARCHIVE_VIEWER":
+      return {
+        href: `/api/viewer-access?code=${encodeURIComponent(entityId)}`,
+        label: "Buka visualisasi 3D",
+      };
     case "CONTRACT_MONITORING":
       return { href: "/monitoring", label: "Buka monitoring" };
     case "BACKUP":

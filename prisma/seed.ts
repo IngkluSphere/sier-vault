@@ -213,9 +213,10 @@ type DocSpec = {
   versions?: number;
   withOcr?: boolean;
   pages?: number;
+  notes?: string;
 };
 
-const DOCUMENTS: DocSpec[] = [
+const ARCHIVE_DOCUMENTS: DocSpec[] = [
   // --- Kontrak -------------------------------------------------------------
   {
     docNumber: "KTR/2024/0118",
@@ -604,6 +605,94 @@ const DOCUMENTS: DocSpec[] = [
   },
 ];
 
+
+// ------------------------ Dataset SIER-10 (data dummy) ---------------------
+// Sumber: tabel "Arsip perusahaan sulit ditemukan dan dipantau".
+// Hanya DATA yang diganti; dokumen berstatus RAHASIA tetap dipertahankan.
+
+type Sier10Row = {
+  code: string;
+  jenis: "Kontrak" | "Izin" | "SOP" | "Gambar";
+  unit: "Bisnis" | "Hukum" | "Operasi" | "Teknik";
+  days: number;
+  indexed: "Ya" | "Tidak";
+  minutes: number;
+  access: "Terbatas" | "Internal";
+};
+
+const SIER10_ROWS: Sier10Row[] = [
+  { code: "DOC-001", jenis: "Kontrak", unit: "Bisnis", days: 45, indexed: "Tidak", minutes: 21, access: "Terbatas" },
+  { code: "DOC-002", jenis: "Izin", unit: "Hukum", days: 28, indexed: "Tidak", minutes: 35, access: "Terbatas" },
+  { code: "DOC-003", jenis: "SOP", unit: "Operasi", days: 360, indexed: "Ya", minutes: 3, access: "Internal" },
+  { code: "DOC-004", jenis: "Kontrak", unit: "Bisnis", days: 90, indexed: "Tidak", minutes: 18, access: "Terbatas" },
+  { code: "DOC-005", jenis: "Izin", unit: "Hukum", days: 12, indexed: "Tidak", minutes: 42, access: "Terbatas" },
+  { code: "DOC-006", jenis: "Gambar", unit: "Teknik", days: 420, indexed: "Ya", minutes: 5, access: "Internal" },
+  { code: "DOC-007", jenis: "Kontrak", unit: "Bisnis", days: 180, indexed: "Ya", minutes: 6, access: "Terbatas" },
+  { code: "DOC-008", jenis: "Izin", unit: "Hukum", days: 65, indexed: "Tidak", minutes: 28, access: "Terbatas" },
+  { code: "DOC-009", jenis: "SOP", unit: "Operasi", days: 300, indexed: "Ya", minutes: 4, access: "Internal" },
+  { code: "DOC-010", jenis: "Kontrak", unit: "Bisnis", days: 15, indexed: "Tidak", minutes: 31, access: "Terbatas" },
+  { code: "DOC-011", jenis: "Izin", unit: "Hukum", days: 200, indexed: "Ya", minutes: 7, access: "Terbatas" },
+  { code: "DOC-012", jenis: "Gambar", unit: "Teknik", days: 500, indexed: "Tidak", minutes: 25, access: "Internal" },
+  { code: "DOC-013", jenis: "Kontrak", unit: "Bisnis", days: 75, indexed: "Tidak", minutes: 23, access: "Terbatas" },
+  { code: "DOC-014", jenis: "Izin", unit: "Hukum", days: 30, indexed: "Tidak", minutes: 34, access: "Terbatas" },
+  { code: "DOC-015", jenis: "SOP", unit: "Operasi", days: 410, indexed: "Ya", minutes: 4, access: "Internal" },
+];
+
+const SIER10_CATEGORY: Record<Sier10Row["jenis"], string> = {
+  Kontrak: "KONTRAK",
+  Izin: "IZIN",
+  SOP: "SOP",
+  Gambar: "TEKNIK",
+};
+
+const SIER10_DIVISION: Record<Sier10Row["unit"], DivisionCode> = {
+  Bisnis: "HUK",
+  Hukum: "HUK",
+  Operasi: "UMM",
+  Teknik: "TEK",
+};
+
+const SIER10_DOCUMENTS: DocSpec[] = SIER10_ROWS.map((row, index) => ({
+  docNumber: row.code,
+  title: `${row.jenis} ${row.unit} ${row.code}`,
+  category: SIER10_CATEGORY[row.jenis],
+  division: SIER10_DIVISION[row.unit],
+  confidentiality: row.access === "Terbatas" ? "TERBATAS" : "INTERNAL",
+  status:
+    index % 5 === 2
+      ? "PENDING_VERIFICATION"
+      : index % 7 === 3
+        ? "ARCHIVED"
+        : "APPROVED",
+  docDateOffset: -(31 + index),
+  validFromOffset: -30,
+  validUntilOffset: row.days,
+  picKey: row.unit === "Operasi" ? "staf" : row.unit === "Teknik" ? "teknisi" : "hukum",
+  uploaderKey: "admin",
+  physical: { boxIndex: index % 9 },
+  monitoring:
+    row.days <= 90
+      ? {
+          followUp:
+            index % 3 === 0
+              ? "BELUM_DITINDAKLANJUTI"
+              : index % 3 === 1
+                ? "DALAM_PROSES"
+                : "MENUNGGU_PERSETUJUAN",
+          picKey: "hukum",
+        }
+      : undefined,
+  versions: index % 3 === 0 ? 2 : 1,
+  withOcr: row.indexed === "Ya",
+  notes: `Data SIER-10 · waktu pencarian ${row.minutes} menit · akses ${row.access} · terindeks ${row.indexed}`,
+}));
+
+// Gabungan: data SIER-10 + dokumen RAHASIA yang dipertahankan.
+const DOCUMENTS: DocSpec[] = [
+  ...SIER10_DOCUMENTS,
+  ...ARCHIVE_DOCUMENTS.filter((doc) => doc.confidentiality === "RAHASIA"),
+];
+
 const CATEGORIES = [
   { code: "KONTRAK", name: "Kontrak", requiresExpiry: true, requiresValue: true, sortOrder: 1 },
   { code: "IZIN", name: "Izin", requiresExpiry: true, requiresValue: false, sortOrder: 2 },
@@ -863,6 +952,7 @@ async function main() {
         contractValue: spec.value ?? null,
         picUserId: pic.id,
         uploaderId: uploader.id,
+        notes: spec.notes,
         createdAt: at(spec.docDateOffset + 2, 9),
         updatedAt: at(spec.docDateOffset + 3, 11),
       },
@@ -1113,7 +1203,7 @@ async function main() {
       untilOffset: 7,
     },
     {
-      documentNumber: "SOP/2024/0009",
+      documentNumber: "DOC-003",
       requester: "staf",
       status: "RETURNED",
       purpose: "Sosialisasi SOP pengarsipan ke tim umum",
@@ -1190,7 +1280,7 @@ async function main() {
       type: "DOCUMENT_PENDING_VERIFICATION",
       title: "3 dokumen menunggu verifikasi",
       message:
-        "Dokumen KTR/2023/0150, TNH/2020/0007, dan OPS/2025/0064 menunggu keputusan verifikasi.",
+        "Beberapa dokumen menunggu keputusan verifikasi Admin Kearsipan.",
       entityType: "DOCUMENT",
       hoursAgo: 5,
     },

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { formatDate, formatDateTime, formatRupiah, toNumber } from "@/lib/utils/format";
 import { BUCKET_LABELS } from "@/lib/services/monitoring";
 import { FOLLOW_UP_LABELS } from "@/lib/utils/labels";
+import { canViewBoxLocation, type RoleCode } from "@/lib/auth/roles";
 
 export type ReportColumn = { key: string; label: string; weight?: number };
 export type ReportRow = Record<string, string>;
@@ -23,13 +24,15 @@ export const REPORT_KEYS = [
 
 export type ReportKey = (typeof REPORT_KEYS)[number];
 
+export type ReportViewer = { role: RoleCode };
+
 export type ReportDefinition = {
   key: ReportKey;
   title: string;
   description: string;
   adminOnly?: boolean;
   columns: ReportColumn[];
-  load: () => Promise<ReportRow[]>;
+  load: (viewer?: ReportViewer) => Promise<ReportRow[]>;
 };
 
 function boxPath(box: {
@@ -120,12 +123,13 @@ export const REPORTS: Record<ReportKey, ReportDefinition> = {
       { key: "availability", label: "Status", weight: 0.8 },
       { key: "custodian", label: "PJ", weight: 0.9 },
     ],
-    load: async () => {
+    load: async (viewer) => {
+      const canSeeLocation = viewer ? canViewBoxLocation(viewer.role) : false;
       const rows = await prisma.physicalArchive.findMany({
         where: { deletedAt: null, document: { deletedAt: null } },
         orderBy: { physicalCode: "asc" },
         include: {
-          document: { select: { docNumber: true, title: true } },
+          document: { select: { docNumber: true, title: true, status: true } },
           custodian: { select: { name: true } },
           box: {
             include: {
@@ -138,7 +142,11 @@ export const REPORTS: Record<ReportKey, ReportDefinition> = {
         code: row.physicalCode,
         docNumber: row.document.docNumber,
         title: row.document.title,
-        location: row.box ? `${boxPath(row.box)} › ${row.box.name}` : "Belum ditempatkan",
+        location: canSeeLocation
+          ? row.box
+            ? `${boxPath(row.box)} › ${row.box.name}`
+            : "Belum ditempatkan"
+          : "Tersembunyi - butuh persetujuan Admin",
         condition: row.condition,
         availability: row.availability,
         custodian: row.custodian?.name ?? "-",
@@ -374,8 +382,11 @@ export function isReportKey(value: string): value is ReportKey {
   return (REPORT_KEYS as readonly string[]).includes(value);
 }
 
-export async function loadReport(key: ReportKey): Promise<ReportRow[]> {
-  return REPORTS[key].load();
+export async function loadReport(
+  key: ReportKey,
+  viewer?: ReportViewer,
+): Promise<ReportRow[]> {
+  return REPORTS[key].load(viewer);
 }
 
 /** CSV ramah Excel Indonesia: BOM UTF-8 + pemisah titik koma. */

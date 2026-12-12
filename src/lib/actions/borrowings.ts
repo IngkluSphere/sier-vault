@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db";
 import { documentScopeFor } from "@/lib/services/document-access";
 import { ACTIVE_BORROW_STATUSES, nextBorrowNumber } from "@/lib/services/archive";
 import { writeAuditLog } from "@/lib/services/audit";
+import { createViewerToken, viewerUrlFor } from "@/lib/services/viewer-token";
 import {
   borrowDecisionSchema,
   borrowHandoverSchema,
@@ -144,7 +145,11 @@ export async function decideBorrowAction(formData: FormData): Promise<void> {
 
   const request = await prisma.borrowRequest.findUnique({
     where: { id: input.id },
-    include: { requester: { select: { id: true } }, document: { select: { docNumber: true } } },
+    include: {
+      requester: { select: { id: true } },
+      document: { select: { docNumber: true } },
+      physicalArchive: { select: { physicalCode: true } },
+    },
   });
   if (!request) redirect("/borrowings?error=Pengajuan%20tidak%20ditemukan");
 
@@ -178,6 +183,31 @@ export async function decideBorrowAction(formData: FormData): Promise<void> {
         entityId: request.id,
       },
     });
+
+    if (approved) {
+      // Token bertanda tangan untuk membuka lokasi boks di viewer 3D.
+      let viewerMessage = `Visualisasi 3D lokasi boks ${request.physicalArchive.physicalCode} dapat dibuka dari halaman peminjaman.`;
+      try {
+        const token = createViewerToken(request.physicalArchive.physicalCode);
+        const viewerUrl = viewerUrlFor(request.physicalArchive.physicalCode, token);
+        if (viewerUrl) {
+          viewerMessage = `Lokasi boks ${request.physicalArchive.physicalCode} dalam 3D (tautan berlaku 8 jam): ${viewerUrl}`;
+        }
+      } catch {
+        // Kunci viewer belum diatur: notifikasi tetap dibuat tanpa tautan.
+      }
+
+      await tx.notification.create({
+        data: {
+          userId: request.requesterId,
+          type: "BORROW_APPROVED",
+          title: "Akses visualisasi 3D",
+          message: viewerMessage,
+          entityType: "ARCHIVE_VIEWER",
+          entityId: request.physicalArchive.physicalCode,
+        },
+      });
+    }
 
     await writeAuditLog(
       {
@@ -413,4 +443,75 @@ export async function cancelBorrowAction(formData: FormData): Promise<void> {
 
   revalidatePath("/borrowings");
   redirect(`/borrowings/${id}?cancelled=1`);
+}
+
+
+export async function extendBorrowAction(formData: FormData): Promise<void> {
+  const user = await requireRole(["ADMIN_KEARSIPAN", "MANAGER"]);
+  const id = String(formData.get("id") ?? "");
+  const dueAtRaw = String(formData.get("dueAt") ?? "").trim();
+
+  if (!id || !dueAtRaw) redirect("/borrowings?error=Tanggal%20perpanjangan%20wajib%20diisi");
+
+  const dueAt = new Date(`${dueAtRaw}T00:00:00`);
+  if (Number.isNaN(dueAt.getTime())) {
+    redirect("/borrowings?error=Tanggal%20perpanjangan%20tidak%20valid");
+  }
+
+  const request = await prisma.borrowRequest.findUnique({
+    where: { id },
+    include: {
+      record: true,
+      requester: { select: { id: true } },
+      document: { select: { docNumber: true } },
+    },
+  });
+
+  if (!request) redirect("/borrowings?error=Pengajuan%20tidak%20ditemukan");
+  if (!request.record || request.record.returnedAt) {
+    redirect(`/borrowings/${id}?error=Dokumen%20belum%20dipinjam%20atau%20sudah%20dikembalikan`);
+  }
+  if (dueAt.getTime() <= request.record.dueAt.getTime()) {
+    redirect(`/borrowings/${id}?error=Batas%20baru%20harus%20setelah%20batas%20sekarang`);
+  }
+
+  const previousDue = request.record.dueAt;
+  const requestContext = await getRequestContext();
+
+  await prisma.$transaction(async (tx) => {
+    await tx.borrowRecord.update({
+      where: { borrowRequestId: id },
+      data: { dueAt },
+    });
+
+    await tx.notification.create({
+      data: {
+        userId: request.requester.id,
+        type: "BORROW_DUE_REMINDER",
+        title: "Batas pengembalian diperpanjang",
+        message: `${request.document.docNumber}: batas pengembalian menjadi ${dueAt.toLocaleDateString("id-ID")}.`,
+        entityType: "BORROW_REQUEST",
+        entityId: id,
+      },
+    });
+
+    await writeAuditLog(
+      {
+        actorId: user.id,
+        actorLabel: user.email,
+        action: "BORROW_EXTENDED",
+        entityType: "BORROW_REQUEST",
+        entityId: id,
+        description: `Memperpanjang peminjaman ${request.requestNo ?? request.document.docNumber}`,
+        metadata: { from: previousDue.toISOString(), to: dueAt.toISOString() },
+        ...requestContext,
+      },
+      tx,
+    );
+  });
+
+  revalidatePath("/borrowings");
+  revalidatePath(`/borrowings/${id}`);
+  revalidatePath("/notifications");
+  redirect(`/borrowings/${id}?extended=1`);
 }

@@ -9,6 +9,7 @@ import {
   FileText,
   History,
   Handshake,
+  Lock,
   MapPin,
   Printer,
   QrCode,
@@ -16,7 +17,12 @@ import {
   UserRound,
 } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
-import { can } from "@/lib/auth/roles";
+import {
+  can,
+  canViewBoxLocation,
+  LOCATION_GRANTING_BORROW_STATUSES,
+  maskPhysicalCode,
+} from "@/lib/auth/roles";
 import { prisma } from "@/lib/db";
 import { documentScopeFor } from "@/lib/services/document-access";
 import { PHYSICAL_AVAILABILITIES } from "@/lib/validations/physical";
@@ -111,9 +117,52 @@ export default async function PhysicalDetailPage({
   if (!archive) notFound();
 
   const canManage = can(user.role, "physical.manage");
+  const hasApprovedBorrow = archive.borrows.some(
+    (borrow) =>
+      borrow.requesterId === user.id &&
+      (LOCATION_GRANTING_BORROW_STATUSES as readonly string[]).includes(borrow.status),
+  );
+  const showBoxLocation = canViewBoxLocation(user.role, hasApprovedBorrow);
   const activeBorrow = archive.borrows.find((borrow) =>
     ["SUBMITTED", "APPROVED", "HANDED_OVER", "OVERDUE"].includes(borrow.status),
   );
+
+  // Selama pengajuan aktif, halaman ini hanya untuk pemohon dan Admin/Manager.
+  if (activeBorrow && !canManage && activeBorrow.requesterId !== user.id) {
+    return (
+      <div className="mx-auto max-w-2xl">
+        <div className="mb-3">
+          <Link
+            href="/physical"
+            className="inline-flex items-center gap-1.5 text-[12px] font-medium text-muted hover:text-accent-blue"
+          >
+            <ArrowLeft className="size-3.5" /> Kembali ke arsip fisik
+          </Link>
+        </div>
+        <Card>
+          <CardContent className="flex flex-col items-center gap-3 py-12 text-center">
+            <span className="grid size-12 place-items-center rounded-xl bg-amber-50 text-amber-700">
+              <Lock className="size-6" />
+            </span>
+            <p className="text-[15px] font-semibold text-navy-900">
+              Arsip sedang diproses peminjaman
+            </p>
+            <p className="max-w-md text-[12.5px] leading-relaxed text-muted">
+              Arsip ini sedang menunggu atau dalam proses peminjaman oleh pengguna lain. Hanya
+              pemohon, Admin Kearsipan, dan Manager yang dapat membuka detailnya sampai proses
+              selesai.
+            </p>
+            <Link
+              href="/physical"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              Lihat arsip lain
+            </Link>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   const [boxes, custodians, qr] = await Promise.all([
     prisma.archiveBox.findMany({
@@ -162,7 +211,9 @@ export default async function PhysicalDetailPage({
       </div>
 
       <PageHeader
-        title={archive.physicalCode}
+        title={
+          showBoxLocation ? archive.physicalCode : maskPhysicalCode(archive.physicalCode)
+        }
         description={`${archive.document.docNumber} · ${archive.document.title}`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -172,7 +223,7 @@ export default async function PhysicalDetailPage({
             >
               <ExternalLink /> Dokumen digital
             </Link>
-            {qr ? (
+            {qr && canManage ? (
               <Link
                 href={`/label/${archive.id}`}
                 className={buttonVariants({ variant: "outline", size: "sm" })}
@@ -243,12 +294,20 @@ export default async function PhysicalDetailPage({
               <div className="sm:col-span-2">
                 <p className="text-[10.5px] uppercase tracking-wide text-muted">Lokasi boks</p>
                 <p className="mt-1 font-medium text-navy-900">
-                  {locationParts.length > 0 ? locationParts.join(" › ") : "Belum ditempatkan"}
+                  {locationParts.length === 0
+                    ? "Belum ditempatkan"
+                    : showBoxLocation
+                      ? locationParts.join(" › ")
+                      : "Menunggu persetujuan Admin Kearsipan"}
                 </p>
               </div>
               <div>
                 <p className="text-[10.5px] uppercase tracking-wide text-muted">Kode arsip fisik</p>
-                <p className="mt-1 font-mono text-[11.5px] text-navy-900">{archive.physicalCode}</p>
+                <p className="mt-1 font-mono text-[11.5px] text-navy-900">
+                  {showBoxLocation
+                    ? archive.physicalCode
+                    : maskPhysicalCode(archive.physicalCode)}
+                </p>
               </div>
               <div>
                 <p className="text-[10.5px] uppercase tracking-wide text-muted">Dokumen</p>
@@ -398,7 +457,7 @@ export default async function PhysicalDetailPage({
               <CardDescription>Scan untuk membuka halaman ini.</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col items-center gap-3">
-              {qrImage ? (
+              {qrImage && showBoxLocation ? (
                 <>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
@@ -413,7 +472,11 @@ export default async function PhysicalDetailPage({
                   </p>
                 </>
               ) : (
-                <p className="text-[12px] text-muted">QR Code belum dibuat untuk arsip ini.</p>
+                <p className="text-center text-[11.5px] leading-relaxed text-muted">
+                  {qrImage
+                    ? "QR Code dan lokasi hanya tersedia untuk Admin Kearsipan, Manager, atau peminjam yang pengajuannya disetujui."
+                    : "QR Code belum dibuat untuk arsip ini."}
+                </p>
               )}
             </CardContent>
           </Card>

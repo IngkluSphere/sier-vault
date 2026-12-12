@@ -16,11 +16,12 @@ import {
   XCircle,
 } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
-import { can } from "@/lib/auth/roles";
+import { can, canViewBoxLocation, maskPhysicalCode } from "@/lib/auth/roles";
 import { prisma } from "@/lib/db";
 import {
   cancelBorrowAction,
   decideBorrowAction,
+  extendBorrowAction,
   handoverBorrowAction,
   returnBorrowAction,
 } from "@/lib/actions/borrowings";
@@ -64,6 +65,7 @@ export default async function BorrowDetailPage({
     handedOver?: string;
     returned?: string;
     cancelled?: string;
+    extended?: string;
     error?: string;
   }>;
 }) {
@@ -80,6 +82,7 @@ export default async function BorrowDetailPage({
           id: true,
           docNumber: true,
           title: true,
+          status: true,
           confidentiality: true,
           category: { select: { name: true } },
           division: { select: { name: true } },
@@ -125,6 +128,10 @@ export default async function BorrowDetailPage({
   const canCancel =
     ["SUBMITTED", "APPROVED"].includes(request.status) && (isRequester || canManage);
 
+  const showBoxLocation = canViewBoxLocation(
+    user.role,
+    ["APPROVED", "HANDED_OVER", "OVERDUE"].includes(request.status),
+  );
   const location = request.physicalArchive.box
     ? [
         request.physicalArchive.box.shelf.cabinet.room.building.name,
@@ -203,7 +210,11 @@ export default async function BorrowDetailPage({
           </Badge>
         ) : null}
         <Badge variant="outline">{request.division.name}</Badge>
-        <Badge variant="outline">{request.physicalArchive.physicalCode}</Badge>
+        <Badge variant="outline">
+          {showBoxLocation
+            ? request.physicalArchive.physicalCode
+            : maskPhysicalCode(request.physicalArchive.physicalCode)}
+        </Badge>
       </div>
 
       {query.submitted === "1" ? (
@@ -224,6 +235,11 @@ export default async function BorrowDetailPage({
       {query.returned === "1" ? (
         <Alert tone="success" title="Pengembalian tercatat" className="mb-4">
           Kondisi dokumen sudah diverifikasi dan status arsip diperbarui.
+        </Alert>
+      ) : null}
+      {query.extended === "1" ? (
+        <Alert tone="success" title="Batas pengembalian diperpanjang" className="mb-4">
+          Pemohon menerima notifikasi dengan batas baru.
         </Alert>
       ) : null}
       {query.cancelled === "1" ? (
@@ -284,7 +300,11 @@ export default async function BorrowDetailPage({
               ) : null}
               <div className="sm:col-span-2">
                 <p className="text-[10.5px] uppercase tracking-wide text-muted">Lokasi dokumen asli</p>
-                <p className="mt-1 text-navy-900">{location}</p>
+                <p className="mt-1 text-navy-900">
+                  {showBoxLocation
+                    ? location
+                    : "Lokasi boks diberikan setelah pengajuan disetujui Admin Kearsipan."}
+                </p>
               </div>
             </CardContent>
           </Card>
@@ -408,6 +428,39 @@ export default async function BorrowDetailPage({
                   </div>
                   <Button type="submit" className="w-full">
                     <Handshake /> Serahkan dokumen
+                  </Button>
+                </form>
+              </CardContent>
+            </Card>
+          ) : null}
+
+          {canManage && request.record && !request.record.returnedAt ? (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <CalendarClock className="size-4 text-accent-blue" /> Perpanjang peminjaman
+                </CardTitle>
+                <CardDescription>
+                  Ubah batas pengembalian. Saat ini {formatDate(request.record.dueAt)}.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <form action={extendBorrowAction} className="space-y-3">
+                  <input type="hidden" name="id" value={request.id} />
+                  <div className="space-y-1.5">
+                    <Label htmlFor="extendDueAt">Batas pengembalian baru *</Label>
+                    <Input
+                      id="extendDueAt"
+                      name="dueAt"
+                      type="date"
+                      required
+                      defaultValue={inputDate(
+                        new Date(request.record.dueAt.getTime() + 7 * 86_400_000),
+                      )}
+                    />
+                  </div>
+                  <Button type="submit" variant="outline" className="w-full">
+                    Perpanjang
                   </Button>
                 </form>
               </CardContent>

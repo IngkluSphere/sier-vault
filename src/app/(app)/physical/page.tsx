@@ -12,7 +12,12 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
-import { can } from "@/lib/auth/roles";
+import {
+  can,
+  canViewBoxLocation,
+  LOCATION_GRANTING_BORROW_STATUSES,
+  maskPhysicalCode,
+} from "@/lib/auth/roles";
 import { prisma } from "@/lib/db";
 import { documentScopeFor } from "@/lib/services/document-access";
 import { AVAILABILITY_LABELS, CONDITION_LABELS } from "@/lib/utils/labels";
@@ -97,6 +102,7 @@ export default async function PhysicalPage({
             docNumber: true,
             title: true,
             confidentiality: true,
+            status: true,
             category: { select: { name: true } },
             division: { select: { name: true } },
           },
@@ -115,8 +121,8 @@ export default async function PhysicalPage({
         custodian: { select: { name: true } },
         borrows: {
           where: { status: { in: ["SUBMITTED", "APPROVED", "HANDED_OVER", "OVERDUE"] } },
-          select: { id: true, requestNo: true, status: true },
-          take: 1,
+          select: { id: true, requestNo: true, status: true, requesterId: true },
+          take: 5,
         },
       },
     }),
@@ -271,12 +277,21 @@ export default async function PhysicalPage({
             <TableBody>
               {archives.map((archive) => {
                 const activeBorrow = archive.borrows[0];
+                const hasApprovedBorrow = archive.borrows.some(
+                  (borrow) =>
+                    borrow.requesterId === user.id &&
+                    (LOCATION_GRANTING_BORROW_STATUSES as readonly string[]).includes(
+                      borrow.status,
+                    ),
+                );
                 return (
                   <TableRow key={archive.id} className="group">
                     <TableCell className="min-w-[240px]">
                       <Link href={`/physical/${archive.id}`} className="block">
                         <span className="font-medium text-navy-900 group-hover:text-accent-blue">
-                          {archive.physicalCode}
+                          {canViewBoxLocation(user.role, hasApprovedBorrow)
+                            ? archive.physicalCode
+                            : maskPhysicalCode(archive.physicalCode)}
                         </span>
                         <span className="mt-0.5 block max-w-[380px] truncate text-[12px] text-muted">
                           {archive.document.docNumber} · {archive.document.title}
@@ -288,15 +303,17 @@ export default async function PhysicalPage({
                     </TableCell>
                     <TableCell className="hidden max-w-[260px] lg:table-cell">
                       <span className="block truncate text-[11.5px] text-navy-800">
-                        {archive.box
-                          ? [
-                              archive.box.shelf.cabinet.room.building.name,
-                              archive.box.shelf.cabinet.room.name,
-                              archive.box.shelf.cabinet.name,
-                              archive.box.shelf.name,
-                              archive.box.name,
-                            ].join(" › ")
-                          : "Belum ditempatkan"}
+                        {!archive.box
+                          ? "Belum ditempatkan"
+                          : canViewBoxLocation(user.role, hasApprovedBorrow)
+                            ? [
+                                archive.box.shelf.cabinet.room.building.name,
+                                archive.box.shelf.cabinet.room.name,
+                                archive.box.shelf.cabinet.name,
+                                archive.box.shelf.name,
+                                archive.box.name,
+                              ].join(" › ")
+                            : "Menunggu persetujuan Admin Kearsipan"}
                       </span>
                       <span className="text-[10.5px] text-slate-400">
                         {archive.custodian ? `PJ: ${archive.custodian.name}` : "Tanpa penanggung jawab"}

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
-import { requireUser } from "@/lib/auth/session";
+import { requireRole } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { documentScopeFor } from "@/lib/services/document-access";
 import { qrDataUrl } from "@/lib/qr";
@@ -13,7 +13,7 @@ export const metadata = { title: "Label QR Arsip" };
 export const dynamic = "force-dynamic";
 
 export default async function PhysicalLabelPage({ params }: { params: Promise<{ id: string }> }) {
-  const user = await requireUser();
+  const user = await requireRole(["ADMIN_KEARSIPAN", "MANAGER"]);
   const { id } = await params;
 
   const archive = await prisma.physicalArchive.findFirst({

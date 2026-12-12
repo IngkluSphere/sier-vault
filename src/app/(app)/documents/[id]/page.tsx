@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import {
   Archive,
   ArrowLeft,
+  ArrowLeftRight,
   BadgeCheck,
   CalendarClock,
   Download,
@@ -13,6 +14,7 @@ import {
   Lock,
   MapPin,
   Pencil,
+  RotateCcw,
   ScanText,
   Send,
   ShieldCheck,
@@ -20,11 +22,19 @@ import {
   UserRound,
 } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
-import { can, canAccessFile, canEditDocument, CONFIDENTIALITY_LABELS } from "@/lib/auth/roles";
+import {
+  can,
+  canAccessFile,
+  canEditDocument,
+  canViewBoxLocation,
+  LOCATION_GRANTING_BORROW_STATUSES,
+  maskPhysicalCode,
+  CONFIDENTIALITY_LABELS,
+} from "@/lib/auth/roles";
 import { prisma } from "@/lib/db";
 import { documentScopeFor } from "@/lib/services/document-access";
 import { archiveDocumentAction, submitForApprovalAction } from "@/lib/actions/approvals";
-import { verifyDocumentHashAction } from "@/lib/actions/documents";
+import { restoreDocumentVersionAction, verifyDocumentHashAction } from "@/lib/actions/documents";
 import {
   daysUntil,
   expiryLabel,
@@ -100,6 +110,7 @@ export default async function DocumentDetailPage({
     archived?: string;
     verified?: string;
     versionAdded?: string;
+    restored?: string;
   }>;
 }) {
   const user = await requireUser();
@@ -176,6 +187,14 @@ export default async function DocumentDetailPage({
   const canEdit = canEditDocument(user.role, user.id, user.divisionId, document);
   const isAdmin = user.role === "ADMIN_KEARSIPAN";
   const canVerify = can(user.role, "document.verify");
+  const approvedBorrowCount = await prisma.borrowRequest.count({
+    where: {
+      documentId: document.id,
+      requesterId: user.id,
+      status: { in: [...LOCATION_GRANTING_BORROW_STATUSES] },
+    },
+  });
+  const showBoxLocation = canViewBoxLocation(user.role, approvedBorrowCount > 0);
 
   const auditTrail = await prisma.auditLog.findMany({
     where: { entityType: "DOCUMENT", entityId: document.id },
@@ -285,6 +304,11 @@ export default async function DocumentDetailPage({
       {query.versionAdded ? (
         <Alert tone="success" title="Versi baru tersimpan" className="mb-4">
           Versi {query.versionAdded} menjadi versi aktif. Versi lama tetap tersedia di riwayat.
+        </Alert>
+      ) : null}
+      {query.restored ? (
+        <Alert tone="success" title="Versi dipulihkan" className="mb-4">
+          Versi {query.restored} kini menjadi versi aktif. Berkas versi lain tidak diubah.
         </Alert>
       ) : null}
       {query.submitted === "1" ? (
@@ -640,28 +664,54 @@ export default async function DocumentDetailPage({
                           )}
                         </TableCell>
                         <TableCell>
-                          {fileAccess ? (
-                            <div className="flex items-center gap-1">
+                          <div className="flex items-center gap-1">
+                            {fileAccess ? (
+                              <>
+                                <Link
+                                  href={`/api/files/${version.id}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="grid size-7 place-items-center rounded-md text-muted hover:bg-navy-50 hover:text-accent-blue"
+                                  aria-label={`Buka v${version.versionNo}`}
+                                >
+                                  <ExternalLink className="size-3.5" />
+                                </Link>
+                                <Link
+                                  href={`/api/files/${version.id}?download=1`}
+                                  className="grid size-7 place-items-center rounded-md text-muted hover:bg-navy-50 hover:text-accent-blue"
+                                  aria-label={`Unduh v${version.versionNo}`}
+                                >
+                                  <Download className="size-3.5" />
+                                </Link>
+                              </>
+                            ) : (
+                              <Lock className="size-3.5 text-slate-300" />
+                            )}
+                            {document.versions.length > 1 ? (
                               <Link
-                                href={`/api/files/${version.id}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
+                                href={`/documents/${document.id}/versions/compare?left=${currentVersion?.id ?? version.id}&right=${version.id}`}
                                 className="grid size-7 place-items-center rounded-md text-muted hover:bg-navy-50 hover:text-accent-blue"
-                                aria-label={`Buka v${version.versionNo}`}
+                                aria-label={`Bandingkan v${version.versionNo}`}
                               >
-                                <ExternalLink className="size-3.5" />
+                                <ArrowLeftRight className="size-3.5" />
                               </Link>
-                              <Link
-                                href={`/api/files/${version.id}?download=1`}
-                                className="grid size-7 place-items-center rounded-md text-muted hover:bg-navy-50 hover:text-accent-blue"
-                                aria-label={`Unduh v${version.versionNo}`}
-                              >
-                                <Download className="size-3.5" />
-                              </Link>
-                            </div>
-                          ) : (
-                            <Lock className="size-3.5 text-slate-300" />
-                          )}
+                            ) : null}
+                            {canEdit && !version.isCurrent ? (
+                              <form action={restoreDocumentVersionAction}>
+                                <input type="hidden" name="id" value={document.id} />
+                                <input type="hidden" name="versionId" value={version.id} />
+                                <SubmitButton
+                                  variant="ghost"
+                                  size="sm"
+                                  className="size-7 p-0"
+                                  pendingLabel=""
+                                  aria-label={`Aktifkan v${version.versionNo}`}
+                                >
+                                  <RotateCcw className="size-3.5" />
+                                </SubmitButton>
+                              </form>
+                            ) : null}
+                          </div>
                         </TableCell>
                       </TableRow>
                     ))}
@@ -794,7 +844,9 @@ export default async function DocumentDetailPage({
                   <div className="flex items-center justify-between">
                     <span className="text-muted">Kode fisik</span>
                     <span className="font-medium text-navy-900">
-                      {document.physical.physicalCode}
+                      {showBoxLocation
+                        ? document.physical.physicalCode
+                        : maskPhysicalCode(document.physical.physicalCode)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
@@ -821,7 +873,11 @@ export default async function DocumentDetailPage({
                   <div>
                     <p className="text-[10.5px] uppercase tracking-wide text-muted">Lokasi</p>
                     <p className="mt-1 text-[12px] leading-relaxed text-navy-800">
-                      {locationParts.length > 0 ? locationParts.join(" › ") : "Belum ditentukan"}
+                      {locationParts.length === 0
+                        ? "Belum ditentukan"
+                        : showBoxLocation
+                          ? locationParts.join(" › ")
+                          : "Menunggu persetujuan Admin Kearsipan"}
                     </p>
                   </div>
                   <div className="flex items-center justify-between">
